@@ -58,6 +58,19 @@ Max 5 open positions, max 0.5 SOL exposure. Deterministic: no clock/randomness/n
 4. No Docker on this VM, so `grade-local --driver docker` was never run — verification used the
    kit's own TS sim/backtest/sweep tools only.
 
+## Parent revision (slice 2, ~00:20 WIB 6 Dec) — genuine change, re-verified
+- `makefun check` failed only on thinking_reproduces: 270/905 lines (29.8%), just under 30%.
+- Fix found by sweeping: the trailing stop could almost never arm after a scalp, because
+  it armed off full cost while the runner holds only ~75% of the tokens (needs price +47%).
+  Re-based the trail arm onto the runner's own post-scalp value (`Held.base`, set at the
+  scalp to `value * (1 - scalpPart)`); plus sweep-backed tuning tp1 0.06 → 0.08.
+- Re-verified: **net +0.0264 SOL single draw, sweep mean +0.028 / worst +0.025, exBest −0.009**
+  (was +0.0169 / mean +0.020 / exBest −0.018) — same 46 fills, 18 coins, 20 trips, 6 wins,
+  DD 0.33%; determinism re-verified byte-identical. At 2× fees still −0.069 SOL.
+- Breadth stays 18 < 20 on dev: sweeps over dip/reclaim/wave/age/flow/hold/cooldown all
+  leave coins at 18 — the dev sample itself only ever presents 18 qualifying coins;
+  loosening only loses money. Final-window breadth remains unverifiable locally.
+
 ## Left to do (parent slice)
 Create public GitHub repo under permanaraya26-hash (repo created after open, MIT LICENSE,
 `.makefun/owner.json`, README with the three make.fun badges, About with website + `makefun` topic),

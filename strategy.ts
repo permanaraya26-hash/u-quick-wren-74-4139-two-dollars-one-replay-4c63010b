@@ -106,7 +106,7 @@ export const DEFAULT_PARAMS: Params = {
   stakeSol: 0.1,
   minBuySol: 0.01,
   buySlipBps: 1500,
-  tp1: 0.06,
+  tp1: 0.08,
   scalpPart: 0.25,
   stopLoss: 0.04,
   trailArm: 0.1,
@@ -157,6 +157,13 @@ interface Held {
   extended: boolean;
   /** Tx fees paid on this position's fills (SOL). */
   txPaid: number;
+  /** Value basis for the trailing stop after the scalp: the runner's own
+      post-scalp value (0 = not set yet, fall back to full cost). The scalp
+      sells a quarter of the tokens, so the remaining runner is worth ~75% of
+      the pre-scalp value; arming the trail off full cost would need the
+      price to rise ~47% and the trail would almost never arm. Re-basing
+      onto the runner's own value makes the trailing stop actually fire. */
+  base: number;
   /** Close value at the latest batch (SOL). */
   lastValue: number;
 }
@@ -328,6 +335,10 @@ export function createStrategy(p: Params = DEFAULT_PARAMS): Bot {
             if (orders.length < cap && !pendingByMint.has(mint)) {
               orders.push({ side: 'sell', mint, token_amount: part, max_slippage_bps: 10_000 });
               h.tookScalp = true;
+              // Re-base the trailing stop onto the runner's own post-scalp
+              // value: the remaining tokens are worth ~(1 - scalpPart) of
+              // the pre-scalp value at the same price.
+              h.base = value * (1 - p.scalpPart);
               h.peakValue = 0; // re-arm the trailing stop on the runner from here
               continue;
             }
@@ -336,7 +347,11 @@ export function createStrategy(p: Params = DEFAULT_PARAMS): Bot {
 
         let exit = h.exiting;
         if (!exit && cost > 0 && value < cost * (1 - p.stopLoss)) exit = true;
-        if (!exit && h.peakValue >= cost * (1 + p.trailArm) && value < h.peakValue * (1 - p.trail)) exit = true;
+        // Trailing stop, armed off the runner's own base (post-scalp value when
+        // a scalp was taken, full cost otherwise), not off full cost after a
+        // partial sale — otherwise the arm threshold is unreachable in practice.
+        const armBase = h.base > 0 ? h.base : cost;
+        if (!exit && h.peakValue >= armBase * (1 + p.trailArm) && value < h.peakValue * (1 - p.trail)) exit = true;
         if (!exit && flow(t, now, p.exitFlowWindow) < -p.exitFlowSol) exit = true;
         if (!exit && now - h.opened > p.maxHold) {
           if (!h.extended && value >= cost * (1 + p.holdIfUp)) h.extended = true;
@@ -376,7 +391,7 @@ export function createStrategy(p: Params = DEFAULT_PARAMS): Bot {
         orders.push({ side: 'buy', mint, quote_lamports: lamports, max_slippage_bps: p.buySlipBps });
         free -= amount + tx;
         exposure += amount;
-        held.set(mint, { opened: now, peakValue: 0, tookScalp: false, exiting: false, filled: false, extended: false, txPaid: 0, lastValue: 0 });
+        held.set(mint, { opened: now, peakValue: 0, tookScalp: false, exiting: false, filled: false, extended: false, txPaid: 0, lastValue: 0, base: 0 });
         t.entries++;
         slotsLeft--;
       }
